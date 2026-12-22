@@ -128,7 +128,25 @@ aside h3{margin:0 0 10px;font-size:15px;letter-spacing:.08em;text-transform:uppe
 .rules .d{font-size:12.5px;color:var(--muted);line-height:1.35}
 .house{font-size:13px;color:var(--muted);line-height:1.45;margin:0;padding-left:18px}
 .house b{color:var(--ink)}
-#log{list-style:none;margin:0;padding:0;max-height:240px;overflow:auto;font-size:13px;display:flex;flex-direction:column;gap:4px}
+.logPanel{width:min(100%,620px);margin-top:4px}
+#log{list-style:none;margin:0;padding:0 6px 0 0;max-height:220px;overflow:auto;font-size:13px;display:flex;flex-direction:column;gap:4px}
+
+/* festive scrollbars: candy-cane thumb on a dark green track */
+@supports not selector(::-webkit-scrollbar){ /* Firefox fallback */
+  html{scrollbar-color:#e8394d #0c3d24}
+  #log{scrollbar-width:thin;scrollbar-color:#e8394d rgba(0,0,0,.25)}
+}
+::-webkit-scrollbar{width:12px;height:12px}
+::-webkit-scrollbar-track{background:#0c3d24;border-radius:10px}
+::-webkit-scrollbar-thumb{border-radius:10px;border:3px solid #0c3d24;
+  background:repeating-linear-gradient(45deg,#e8394d 0 6px,#fffaf0 6px 12px)}
+::-webkit-scrollbar-thumb:hover{background:repeating-linear-gradient(45deg,#ff5468 0 6px,#fff 6px 12px)}
+::-webkit-scrollbar-corner{background:transparent}
+#log::-webkit-scrollbar{width:8px}
+#log::-webkit-scrollbar-track{background:rgba(0,0,0,.25)}
+#log::-webkit-scrollbar-thumb{border-width:2px;border-color:transparent;background-clip:padding-box;background-color:#e8394d;background-image:none}
+.modal::-webkit-scrollbar-track{background:#f3e7d3}
+.modal::-webkit-scrollbar-thumb{border-color:#f3e7d3}
 #log li{padding:5px 8px;border-radius:8px;background:rgba(0,0,0,.2)}
 #log li:first-child{background:rgba(244,195,74,.15)}
 
@@ -202,6 +220,10 @@ footer{text-align:center;color:var(--muted);font-size:13px;margin-top:26px}
         </div>
       </div>
       <div id="manual">Rolling a real die? Tap the result:</div>
+      <div class="panel logPanel">
+        <h3>📜 Sleigh Log</h3>
+        <ul id="log"></ul>
+      </div>
     </div>
     <aside>
       <div class="panel">
@@ -216,10 +238,6 @@ footer{text-align:center;color:var(--muted);font-size:13px;margin-top:26px}
           <li><b>3-steal lock:</b> a gift stolen 3 times is frozen 🔒 and can't be stolen or swapped again.</li>
           <li><b>To win:</b> once all gifts are open, a 10-minute timer starts. Keep playing — whatever you hold at the buzzer is yours!</li>
         </ul>
-      </div>
-      <div class="panel">
-        <h3>📜 Sleigh Log</h3>
-        <ul id="log"></ul>
       </div>
     </aside>
   </section>
