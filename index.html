@@ -167,6 +167,10 @@ aside h3{margin:0 0 10px;font-size:15px;letter-spacing:.08em;text-transform:uppe
 .results{list-style:none;padding:0;margin:10px 0 16px;text-align:left}
 .results li{display:flex;justify-content:space-between;gap:10px;padding:8px 10px;border-bottom:1px dashed #e0cfb2}
 .results li b{color:var(--red)}
+.results.moves li{font-size:16px;align-items:center}
+.results.moves li span:last-child{white-space:nowrap}
+.results.moves b{color:var(--cardInk)}
+.results.moves li span:last-child b{color:var(--red)}
 
 #toast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%) translateY(120px);background:#fffaf0;color:var(--cardInk);border-left:6px solid var(--red);padding:12px 18px;border-radius:12px;font-weight:700;box-shadow:0 10px 30px rgba(0,0,0,.4);z-index:60;transition:transform .35s;max-width:calc(100% - 32px)}
 #toast.show{transform:translateX(-50%) translateY(0)}
@@ -182,6 +186,7 @@ footer{text-align:center;color:var(--muted);font-size:13px;margin-top:26px}
     <h1>White Elephant <span>Dice</span> 🎄</h1>
     <div class="hbtns">
       <button class="btn" id="soundBtn" title="Toggle sound">🔊 Sound</button>
+      <button class="btn" id="voiceBtn" title="Read out each action">🗣 Voice on</button>
       <button class="btn" id="undoBtn" title="Undo last roll" hidden>↩ Undo</button>
       <button class="btn" id="newBtn" hidden>✨ New game</button>
     </div>
@@ -235,7 +240,7 @@ footer{text-align:center;color:var(--muted);font-size:13px;margin-top:26px}
         <ul class="house">
           <li><b>No double-holding:</b> steal while holding a gift and your old one goes to the person you stole from.</li>
           <li><b>Empty-handed:</b> roll a 3, 4 or 5 with no gift? Unwrap one instead.</li>
-          <li><b>3-steal lock:</b> a gift stolen 3 times is frozen 🔒 and can't be stolen or swapped again.</li>
+          <li><b>3-steal lock (gift only):</b> a gift stolen 3 times is frozen 🔒 — it can't be stolen, swapped or passed. Its holder keeps rolling: on a steal roll they can keep it and pass the die, or give it up to steal another.</li>
           <li><b>To win:</b> once all gifts are open, a 10-minute timer starts. Keep playing — whatever you hold at the buzzer is yours!</li>
         </ul>
       </div>
@@ -253,11 +258,11 @@ const $ = s => document.querySelector(s);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const RULES = [
   ['Open a gift', 'Unwrap a new gift from the pile. Pile empty? Swap gifts with anyone.'],
-  ['Steal any opened gift', 'Take an opened gift from any player. Nothing open yet? Unwrap one instead.'],
-  ['Swap LEFT', 'Trade gifts with the player on your left.'],
-  ['Swap RIGHT', 'Trade gifts with the player on your right.'],
-  ['Everyone passes LEFT', 'Every gift moves one seat to the left at the same time.'],
-  ['Wild: open OR steal', 'Your choice — unwrap a new gift or steal an opened one.'],
+  ['Steal any unlocked gift', 'Take an opened, unlocked gift from any player. Nothing open yet? Unwrap one instead.'],
+  ['Swap LEFT', 'Trade gifts with the player on your left (unless either gift is locked).'],
+  ['Swap RIGHT', 'Trade gifts with the player on your right (unless either gift is locked).'],
+  ['Everyone passes LEFT', 'All unlocked gifts move one seat left at the same time, skipping over locked gifts.'],
+  ['Wild: open OR steal', 'Your choice — unwrap a new gift or steal an unlocked one.'],
 ];
 const WRAPS = ['#c8102e','#1f7a4d','#2b6cb0','#b7791f','#805ad5','#d53f8c','#2c7a7b','#e8394d','#38a169','#3182ce','#dd6b20','#9f7aea'];
 const TIMER_MS = 10 * 60 * 1000;
@@ -297,6 +302,21 @@ function tone(f, dur, type='sine', vol=.15, delay=0){
     o.type = type; o.frequency.value = f;
     g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(.001, t + dur);
     o.connect(g).connect(ac.destination); o.start(t); o.stop(t + dur);
+  } catch(e){}
+}
+/* ---------- voice (reads out what to do) ---------- */
+let voiceOn = store.get(KEY + '-voice') !== 'off';
+const canSpeak = 'speechSynthesis' in window;
+function say(text, interrupt){
+  if (!voiceOn || !canSpeak) return;
+  try {
+    if (interrupt) speechSynthesis.cancel();
+    const u = new SpeechSynthesisUtterance(text.replace(/[\u{1F000}-\u{1FFFF}\u2600-\u27BF\uFE0F]/gu, '').replace(/\s—\s/g, ', '));
+    const v = speechSynthesis.getVoices().find(v => /^en(-|_)/i.test(v.lang) && /natural|google|aria|jenny|samantha/i.test(v.name))
+           || speechSynthesis.getVoices().find(v => /^en/i.test(v.lang));
+    if (v) u.voice = v;
+    u.rate = 1; u.pitch = 1.05;
+    speechSynthesis.speak(u);
   } catch(e){}
 }
 const sfx = {
@@ -432,7 +452,10 @@ function syncModal(){
     const done = () => {
       S.gifts[P.gi].label = $('#lblIn').value.trim();
       log(`🎁 ${nm(P.p)} unwrapped ${gname(P.gi)}.`);
-      if (P.old >= 0){ S.pending = {type:'giveaway', p:P.p, a:P.old, b:P.gi}; render(); }
+      if (P.old >= 0){
+        say(`${nm(P.p)}, you now have two gifts. Keep one and hand the other to a player with no gift.`, true);
+        S.pending = {type:'giveaway', p:P.p, a:P.old, b:P.gi}; render();
+      }
       else endTurn();
     };
     $('#lblOk').onclick = done;
@@ -452,7 +475,7 @@ function syncModal(){
       const to = +$('#gaTo').value;
       S.gifts[keep].holder = P.p; S.gifts[away].holder = to;
       log(`🤲 ${nm(P.p)} kept ${gname(keep)} and gave ${gname(away)} to ${nm(to)}.`);
-      flash(P.p, to); endTurn();
+      flash(P.p, to); endTurnWithMoves('give');
     };
     // keepB = keep new gift -> give old away (not allowed if old is frozen)
     if (frozen(P.a)) { $('#keepB').disabled = true; $('#keepB').title = 'Your frozen gift can\'t move — keep it'; }
@@ -460,12 +483,41 @@ function syncModal(){
     $('#keepA').onclick = () => give(P.a, P.b);
   }
   else if (P.type === 'choice6'){
-    const canOpen = pile() > 0, canSteal = stealTargets(S.turn).length > 0;
+    const canOpen = pile() > 0, canSteal = stealTargets(S.turn).length > 0, mine = giftOf(S.turn), locked = frozen(mine);
     m.innerHTML = `<div class="big">🌟</div><h2>Wild choice!</h2><p>${esc(nm(S.turn))}, do you want to unwrap a new gift or steal one?</p>
+      ${locked ? `<p>You're holding a locked gift 🔒 <b>${esc(gname(mine))}</b>. Stealing means giving it up to the person you steal from.</p>` : ''}
       <div class="acts"><button class="btn btn-gold" id="c6o" ${canOpen?'':'disabled'}>🎁 Open from pile</button>
-      <button class="btn btn-red" id="c6s" ${canSteal?'':'disabled'}>🦹 Steal a gift</button></div>`;
+      <button class="btn btn-red" id="c6s" ${canSteal?'':'disabled'}>🦹 ${locked ? 'Give up 🔒 &amp; steal' : 'Steal a gift'}</button></div>`;
     $('#c6o').onclick = () => { S.pending = null; openFor(S.turn); };
     $('#c6s').onclick = () => { S.pending = {type:'pick', mode:'steal', targets: stealTargets(S.turn)}; render(); };
+  }
+  else if (P.type === 'lockedChoice'){
+    const mine = giftOf(S.turn);
+    m.innerHTML = `<div class="big">🔒</div><h2>Keep it or steal?</h2>
+      <p>${esc(nm(S.turn))}, you rolled a steal, but you're holding a locked gift: <b>${esc(gname(mine))}</b>.</p>
+      <p>Keep it and pass the die, or give it up to the person you steal from?</p>
+      <div class="acts"><button class="btn btn-gold" id="lkKeep">🔒 Keep it &amp; pass the die</button>
+      <button class="btn btn-red" id="lkSteal">🦹 Give it up &amp; steal</button></div>`;
+    $('#lkKeep').onclick = () => { log(`🔒 ${nm(S.turn)} kept ${gname(mine)} and passed the die.`); endTurn(); };
+    $('#lkSteal').onclick = () => { S.pending = {type:'pick', mode:'steal', targets: stealTargets(S.turn)}; render(); };
+  }
+  else if (P.type === 'moves'){
+    const HEAD = {
+      left:  ['🔄', 'Swap with your LEFT!', 'Trade gifts with the person on your left.'],
+      right: ['🔄', 'Swap with your RIGHT!', 'Trade gifts with the person on your right.'],
+      swap:  ['🔄', 'Swap gifts!', 'These two players trade gifts.'],
+      steal: ['🦹', 'Steal!', 'Hand the gifts over like this.'],
+      give:  ['🤲', 'Hand it over!', 'Pass the gift to its new holder.'],
+      pass:  ['⬅', 'Everyone pass LEFT!', 'At the same time, everyone listed hands their gift to the person on their left. Locked 🔒 gifts stay put, so pass over that person to the next one.'],
+    }[P.kind] || ['🎁', 'Move the gifts', ''];
+    const rows = P.moves.map(mv => `<li><span><b>${esc(nm(mv.from))}</b> hands <b>${esc(gname(mv.gi))}</b></span><span>→ <b>${esc(nm(mv.to))}</b></span></li>`).join('');
+    const stay = P.kind === 'pass' ? S.players.map((_,i)=>i).filter(i => frozen(giftOf(i))) : [];
+    m.innerHTML = `<div class="big">${HEAD[0]}</div><h2>${HEAD[1]}</h2><p>${HEAD[2]}</p>
+      <ul class="results moves">${rows}</ul>
+      ${stay.length ? `<p>🔒 Keep your gift: ${stay.map(i => `<b>${esc(nm(i))}</b>`).join(', ')}</p>` : ''}
+      <p><small>Move the real gifts to match, then tap Done.</small></p>
+      <div class="acts"><button class="btn btn-red" id="mvDone">✅ Done, gifts moved</button></div>`;
+    $('#mvDone').onclick = endTurn;
   }
   else if (P.type === 'allOpen'){
     m.innerHTML = `<div class="big">⏰</div><h2>Every gift is open!</h2><p>Now the real fun begins. Start the <b>10-minute timer</b> and keep rolling and stealing. Whatever you hold when the buzzer sounds is yours!</p>
@@ -483,7 +535,6 @@ function syncModal(){
 
 /* ---------- game actions ---------- */
 function stealTargets(p){
-  if (frozen(giftOf(p))) return [];
   return S.players.map((_,i)=>i).filter(i => i !== p && giftOf(i) >= 0 && !frozen(giftOf(i)));
 }
 function openFor(p){
@@ -499,47 +550,77 @@ function endTurn(){
   S.pending = null;
   if (S.phase === 'over'){ S.pending = {type:'over'}; return render(); }
   S.turn = (S.turn + 1) % n();
-  if (S.phase === 'play' && pile() === 0) S.pending = {type:'allOpen'};
+  if (S.phase === 'play' && pile() === 0){ S.pending = {type:'allOpen'}; say('Every gift is open! Start the ten minute timer and keep rolling.'); }
   render();
 }
-function noEffect(msg){ log(msg); toast(msg); endTurn(); }
+function noEffect(msg){ log(msg); toast(msg); say(msg); endTurn(); }
+// After gifts change hands, show who physically hands what to whom before the turn ends.
+function endTurnWithMoves(kind){
+  const before = S.before || [], p = S.turn, moves = [];
+  S.gifts.forEach((g, gi) => {
+    if (!g.opened) return;
+    const from = before[gi] === -1 || before[gi] === undefined ? p : before[gi];
+    if (g.holder !== from) moves.push({gi, from, to: g.holder});
+  });
+  if (!moves.length) return endTurn();
+  moves.sort((a, b) => a.from - b.from);
+  const lines = moves.map(mv => `${nm(mv.from)}, hand ${gname(mv.gi)} to ${nm(mv.to)}.`);
+  if (kind === 'pass'){
+    const stay = S.players.map((_,i)=>i).filter(i => frozen(giftOf(i)));
+    if (stay.length) lines.push(`${stay.map(nm).join(' and ')}, keep your locked gift.`);
+  }
+  say(lines.join(' '));
+  S.pending = {type:'moves', kind, moves};
+  render();
+}
 
 function resolve(v){
-  const p = S.turn, mine = giftOf(p);
+  const p = S.turn, mine = giftOf(p), P = nm(p);
   S.lastRoll = v;
-  log(`🎲 ${nm(p)} rolled a ${v}.`);
-  const fallbackOpen = why => { log(`↪ ${why} — ${nm(p)} unwraps a gift instead.`); openFor(p); };
+  S.before = S.gifts.map(g => g.opened ? g.holder : -1);
+  log(`🎲 ${P} rolled a ${v}.`);
+  say(`${P} rolled a ${v}.`, true);
+  const fallbackOpen = why => { log(`↪ ${why} — ${P} unwraps a gift instead.`); say(`${why}, so ${P}, open a gift from the pile instead.`); openFor(p); };
   switch (v){
     case 1:
-      if (pile() > 0) return openFor(p);
-      if (frozen(mine)) return noEffect(`🔒 ${nm(p)}'s gift is frozen — no swap.`);
+      if (pile() > 0){ say(`${P}, open a gift from the pile.`); return openFor(p); }
+      if (frozen(mine)) return noEffect(`🔒 ${P}'s gift is frozen — no swap.`);
       { const t = stealTargets(p); if (!t.length) return noEffect(`❄ No one has a swappable gift — turn passes.`);
+        say(`The pile is empty. ${P}, swap gifts with anyone you like. Tap the player you want to swap with.`);
         S.pending = {type:'pick', mode:'swap', targets:t}; return render(); }
     case 2: {
-      if (frozen(mine)) return noEffect(`🔒 ${nm(p)}'s gift is frozen — they can't steal.`);
       const t = stealTargets(p);
-      if (!t.length){ if (pile() > 0) return fallbackOpen('Nothing to steal'); return noEffect('❄ Nothing can be stolen — turn passes.'); }
+      if (frozen(mine)){
+        if (!t.length) return noEffect(`🔒 Nothing to steal — ${P} keeps their locked gift.`);
+        say(`${P}, you're holding a locked gift, ${gname(mine)}. Keep it and pass the die, or give it up to steal another.`);
+        S.pending = {type:'lockedChoice'}; return render();
+      }
+      if (!t.length){ if (pile() > 0) return fallbackOpen('There is nothing to steal'); return noEffect('❄ Nothing can be stolen — turn passes.'); }
+      say(`${P}, steal any unlocked gift. Tap the player you want to steal from.`);
       S.pending = {type:'pick', mode:'steal', targets:t}; return render();
     }
     case 3: case 4: {
-      if (mine < 0) return fallbackOpen('Empty-handed');
+      if (mine < 0) return fallbackOpen(`${P} has no gift yet`);
       const q = v === 3 ? left(p) : right(p), theirs = giftOf(q), dir = v === 3 ? 'left' : 'right';
-      if (frozen(mine) || frozen(theirs)) return noEffect(`🔒 A frozen gift blocks the swap between ${nm(p)} and ${nm(q)}.`);
+      if (frozen(mine) || frozen(theirs)) return noEffect(`🔒 A frozen gift blocks the swap between ${P} and ${nm(q)}.`);
+      say(`${P}, swap gifts with the person on your ${dir}, ${nm(q)}.`);
       S.gifts[mine].holder = q; if (theirs >= 0) S.gifts[theirs].holder = p;
-      log(`🔄 ${nm(p)} swapped with ${nm(q)} (${dir}).`); sfx.swoosh(); flash(p,q);
-      return endTurn();
+      log(`🔄 ${P} swapped with ${nm(q)} (${dir}).`); sfx.swoosh(); flash(p,q);
+      return endTurnWithMoves(v === 3 ? 'left' : 'right');
     }
     case 5: {
-      if (mine < 0) return fallbackOpen('Empty-handed');
+      if (mine < 0) return fallbackOpen(`${P} has no gift yet`);
       const seats = S.players.map((_,i)=>i).filter(i => !frozen(giftOf(i)));
       const contents = seats.map(giftOf);
+      say('Everyone, pass your gift to the left at the same time.' + (seats.length < n() ? ' Locked gifts stay put.' : ''));
       contents.forEach((gi,i) => { if (gi >= 0) S.gifts[gi].holder = seats[(i+1) % seats.length]; });
       log(`⬅ Everyone passed their gift to the left!` + (seats.length < n() ? ' (Frozen gifts stayed put.)' : ''));
       sfx.swoosh(); flash(...seats);
-      return endTurn();
+      return endTurnWithMoves('pass');
     }
     case 6:
       if (pile() === 0 && !stealTargets(p).length) return noEffect('❄ Nothing to open or steal — turn passes.');
+      say(`Wild choice! ${P}, open a gift from the pile, or steal an unlocked gift.` + (frozen(mine) ? ` Stealing means giving up your locked gift.` : ''));
       S.pending = {type:'choice6'}; return render();
   }
 }
@@ -555,7 +636,7 @@ function onPick(q){
     S.gifts[mine].holder = q; S.gifts[theirs].holder = p;
     log(`🔄 ${nm(p)} swapped gifts with ${nm(q)}.`); sfx.swoosh();
   }
-  flash(p,q); endTurn();
+  flash(p,q); endTurnWithMoves(P.mode === 'steal' ? 'steal' : 'swap');
 }
 
 function doRoll(forced){
@@ -598,9 +679,11 @@ setInterval(() => {
   if (!S.paused && remaining() <= 0 && !rolling){
     S.phase = 'over';
     // resolve any half-finished turn so the board is final
-    if (S.pending && S.pending.type === 'pick') S.pending = null;
-    if (!S.pending || S.pending.type !== 'giveaway') S.pending = {type:'over'};
-    log('🔔 BZZZT! Time\'s up!'); sfx.buzzer(); render(); return;
+    // let a half-finished hand-off finish first; endTurn() then shows the results
+    if (!S.pending || !['giveaway','moves','label'].includes(S.pending.type)) S.pending = {type:'over'};
+    log('🔔 BZZZT! Time\'s up!'); sfx.buzzer();
+    setTimeout(() => say('Time\'s up! Whatever gift you are holding is yours to keep. Merry Christmas!'), 1300);
+    render(); return;
   }
   updateTimer();
 }, 250);
@@ -615,6 +698,13 @@ $('#rollBtn').onclick = () => doRoll();
 for (let i=1;i<=6;i++){ const b = document.createElement('button'); b.textContent = i; b.onclick = () => doRoll(i); $('#manual').appendChild(b); }
 $('#undoBtn').onclick = undo;
 $('#newBtn').onclick = newGame;
+const voiceLabel = () => { $('#voiceBtn').textContent = voiceOn ? '🗣 Voice on' : '🤐 Voice off'; };
+if (!canSpeak) $('#voiceBtn').hidden = true; else { speechSynthesis.getVoices(); speechSynthesis.onvoiceschanged = () => {}; }
+voiceLabel();
+$('#voiceBtn').onclick = () => {
+  voiceOn = !voiceOn; store.set(KEY + '-voice', voiceOn ? 'on' : 'off'); voiceLabel();
+  if (voiceOn) say('Voice is on. I will read out what to do after each roll.', true); else if (canSpeak) speechSynthesis.cancel();
+};
 $('#soundBtn').onclick = () => { soundOn = !soundOn; $('#soundBtn').textContent = soundOn ? '🔊 Sound' : '🔇 Muted'; };
 document.addEventListener('keydown', e => { if (e.code === 'Space' && !$('#game').hidden && e.target.tagName !== 'INPUT' && e.target.tagName !== 'BUTTON'){ e.preventDefault(); doRoll(); } });
 $('#lights').innerHTML = '<i></i>'.repeat(40);
