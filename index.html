@@ -1,0 +1,620 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>White Elephant Dice</title>
+<meta name="description" content="A Christmas white elephant gift exchange dice game for your party.">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🎁</text></svg>">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Mountains+of+Christmas:wght@700&family=Nunito:wght@400;700;800&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:#0a2419; --bg2:#14402c; --red:#c8102e; --red2:#e8394d; --gold:#f4c34a; --gold2:#ffe08a;
+  --ink:#fdf8ee; --muted:#b9cdbf; --card:#fffaf0; --cardInk:#2b1d14; --ice:#bfe6ff; --green:#1f7a4d;
+  --line:rgba(255,255,255,.14);
+}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+html,body{margin:0}
+body{
+  min-height:100vh; color:var(--ink); font-family:Nunito,system-ui,sans-serif;
+  background:radial-gradient(ellipse at top,#1d5a3d 0%,var(--bg2) 35%,var(--bg) 100%) fixed; background-color:var(--bg);
+  overflow-x:hidden;
+}
+#snow{position:fixed;inset:0;pointer-events:none;z-index:0}
+.wrap{position:relative;z-index:1;max-width:1180px;margin:0 auto;padding:0 16px 40px}
+button{font:inherit;cursor:pointer}
+button:disabled{cursor:not-allowed;opacity:.45}
+
+/* string lights */
+.lights{display:flex;justify-content:space-around;padding:0 6px;height:30px;position:relative;z-index:2;overflow:hidden}
+.lights::before{content:"";position:absolute;left:0;right:0;top:4px;border-top:2px solid #234;border-radius:50%}
+.lights i{width:11px;height:17px;border-radius:50% 50% 45% 45%;margin-top:8px;animation:twinkle 1.6s infinite alternate;flex:none}
+.lights i:nth-child(4n+1){background:var(--red2);color:var(--red2)}
+.lights i:nth-child(4n+2){background:var(--gold);color:var(--gold);animation-delay:.4s}
+.lights i:nth-child(4n+3){background:#3ad07a;color:#3ad07a;animation-delay:.8s}
+.lights i:nth-child(4n+4){background:#4fb6ff;color:#4fb6ff;animation-delay:1.2s}
+@keyframes twinkle{from{opacity:.35;box-shadow:none}to{opacity:1;box-shadow:0 0 12px 3px currentColor}}
+
+header{display:flex;flex-wrap:wrap;align-items:center;gap:10px 16px;justify-content:space-between;padding:8px 0 14px}
+h1{font-family:"Mountains of Christmas",cursive;font-size:clamp(30px,6vw,50px);margin:0;line-height:1;color:var(--gold2);text-shadow:0 2px 0 #7a1020,0 0 18px rgba(244,195,74,.35)}
+h1 span{color:#fff}
+.hbtns{display:flex;gap:8px;flex-wrap:wrap}
+.btn{background:rgba(255,255,255,.08);color:var(--ink);border:1px solid var(--line);border-radius:999px;padding:8px 14px;font-weight:700}
+.btn:hover:not(:disabled){background:rgba(255,255,255,.16)}
+.btn-red{background:linear-gradient(#e8394d,#b00d27);border-color:#ff8a98;color:#fff;box-shadow:0 4px 0 #6d0716}
+.btn-red:hover:not(:disabled){filter:brightness(1.08);background:linear-gradient(#e8394d,#b00d27)}
+.btn-gold{background:linear-gradient(#ffe08a,#e0a92a);color:#3b2600;border-color:#fff1c2;box-shadow:0 4px 0 #8a6110}
+.btn-gold:hover:not(:disabled){filter:brightness(1.06);background:linear-gradient(#ffe08a,#e0a92a)}
+
+#statusbar{display:flex;align-items:center;gap:12px;flex-wrap:wrap;justify-content:center;background:rgba(0,0,0,.25);border:1px solid var(--line);border-radius:16px;padding:10px 16px;margin-bottom:16px;text-align:center}
+#turnText{font-size:clamp(16px,2.6vw,21px);font-weight:800}
+#turnText b{color:var(--gold2)}
+#timer{font-variant-numeric:tabular-nums;font-weight:800;font-size:22px;background:var(--red);border-radius:12px;padding:4px 12px;display:none;align-items:center;gap:8px}
+#timer.show{display:inline-flex}
+#timer.low{animation:pulse 1s infinite}
+@keyframes pulse{50%{background:#ff2a4a;transform:scale(1.05)}}
+#timer button{background:rgba(255,255,255,.2);border:0;color:#fff;border-radius:8px;padding:2px 8px;font-size:14px}
+
+/* setup */
+.panel{background:linear-gradient(180deg,rgba(255,255,255,.08),rgba(255,255,255,.03));border:1px solid var(--line);border-radius:22px;padding:22px;backdrop-filter:blur(3px)}
+#setup{max-width:640px;margin:10px auto}
+#setup h2{font-family:"Mountains of Christmas",cursive;font-size:32px;margin:0 0 6px;color:var(--gold2)}
+#setup p{color:var(--muted);margin:6px 0 14px;line-height:1.45}
+.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:14px}
+select,input[type=text]{font:inherit;background:rgba(0,0,0,.3);color:var(--ink);border:1px solid var(--line);border-radius:10px;padding:9px 12px}
+input[type=text]:focus,select:focus{outline:2px solid var(--gold);border-color:transparent}
+#nameList{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:8px;margin-bottom:16px}
+#nameList label{display:flex;align-items:center;gap:8px}
+#nameList span{width:26px;height:26px;flex:none;border-radius:50%;background:var(--red);display:grid;place-items:center;font-weight:800;font-size:13px}
+#nameList input{width:100%}
+
+/* game layout */
+#game{display:grid;grid-template-columns:minmax(0,1fr) 330px;gap:20px;align-items:start}
+@media (max-width:900px){#game{grid-template-columns:1fr}}
+.boardWrap{display:flex;flex-direction:column;align-items:center;gap:12px}
+#board{position:relative;width:min(100%,620px);aspect-ratio:1}
+#table{position:absolute;inset:13%;border-radius:50%;
+  background:radial-gradient(circle at 50% 40%,#2a8a58,#145c37 60%,#0c3d24);
+  box-shadow:inset 0 0 0 6px #6b3b1a,inset 0 0 0 10px #8b5326,inset 0 0 40px rgba(0,0,0,.5),0 10px 30px rgba(0,0,0,.45)}
+#center{position:absolute;inset:26%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:clamp(4px,1.4vw,10px);text-align:center}
+#pileTxt{font-weight:800;font-size:clamp(11px,2.2vw,14px);color:#e9ffe9}
+#pile{display:flex;flex-wrap:wrap;justify-content:center;gap:3px;max-width:150px;min-height:16px}
+.wrapped{width:clamp(11px,2.4vw,17px);height:clamp(11px,2.4vw,17px);border-radius:3px;position:relative;box-shadow:0 2px 0 rgba(0,0,0,.3)}
+.wrapped::before{content:"";position:absolute;left:42%;width:16%;top:0;bottom:0;background:var(--gold)}
+.wrapped::after{content:"";position:absolute;top:42%;height:16%;left:0;right:0;background:var(--gold)}
+
+/* die */
+.die{--d:clamp(48px,11vw,76px);width:var(--d);height:var(--d);flex:none;background:linear-gradient(145deg,#fff,#e9e3d6);border-radius:18%;display:grid;grid-template:repeat(3,1fr)/repeat(3,1fr);padding:calc(var(--d) * .14);gap:calc(var(--d) * .04);box-shadow:0 6px 0 #b9ae98,0 10px 18px rgba(0,0,0,.4)}
+.die b{display:block;width:100%;height:100%;border-radius:50%;background:transparent}
+.die b.on{background:radial-gradient(circle at 35% 35%,#e8394d,#8d0a1e)}
+.die.rolling{animation:roll .8s cubic-bezier(.3,.7,.4,1)}
+@keyframes roll{0%{transform:translateY(0) rotate(0)}25%{transform:translateY(-22px) rotate(200deg) scale(1.1)}55%{transform:translateY(4px) rotate(420deg)}80%{transform:translateY(-6px) rotate(520deg)}100%{transform:translateY(0) rotate(720deg)}}
+#rollBtn{font-size:clamp(13px,2.4vw,17px);padding:clamp(6px,1.4vw,10px) clamp(14px,3vw,22px)}
+
+/* seats */
+.seat{position:absolute;transform:translate(-50%,-50%);background:var(--card);color:var(--cardInk);border-radius:14px;padding:6px 6px 5px;text-align:center;
+  box-shadow:0 4px 0 #c9b79a,0 8px 16px rgba(0,0,0,.35);font-size:clamp(9.5px,1.9vw,13px);transition:transform .25s,box-shadow .25s;border:2px solid transparent}
+.seat .nm{font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:1.05em}
+.seat .gift{margin-top:3px;border-radius:8px;padding:3px 4px;background:#fbe9d0;font-weight:700;line-height:1.15;min-height:2.4em;display:flex;align-items:center;justify-content:center;word-break:break-word;cursor:pointer}
+.seat .gift.none{background:transparent;color:#9b8a77;font-weight:400;font-style:italic;cursor:default}
+.seat .pips{margin-top:3px;letter-spacing:2px;font-size:.85em;color:#b30f2a;height:1.1em}
+.seat.cur{border-color:var(--gold);box-shadow:0 0 0 4px rgba(244,195,74,.55),0 0 26px 6px rgba(244,195,74,.55);transform:translate(-50%,-50%) scale(1.08);z-index:3}
+.seat.cur::before{content:"🎅";position:absolute;top:-1.4em;left:50%;transform:translateX(-50%);font-size:1.3em}
+.seat.frozen .gift{background:linear-gradient(135deg,#e2f4ff,#a9dcff);color:#0d3a5c}
+.seat.elig{cursor:pointer;border-color:#3ad07a;animation:glow 1s infinite alternate;z-index:4}
+.seat.elig:hover{transform:translate(-50%,-50%) scale(1.1)}
+@keyframes glow{from{box-shadow:0 0 0 3px rgba(58,208,122,.5)}to{box-shadow:0 0 0 6px rgba(58,208,122,.9),0 0 22px rgba(58,208,122,.8)}}
+.seat .tag{position:absolute;top:-9px;font-size:9px;font-weight:800;background:#1f7a4d;color:#fff;border-radius:6px;padding:1px 5px}
+.seat .tag.l{left:-6px}.seat .tag.r{right:-6px}
+.seat.flash{animation:flash .8s}
+@keyframes flash{0%,100%{}30%{background:#fff3b0}}
+
+#manual{display:flex;align-items:center;gap:6px;flex-wrap:wrap;justify-content:center;color:var(--muted);font-size:14px}
+#manual button{width:34px;height:34px;border-radius:9px;border:1px solid var(--line);background:rgba(255,255,255,.08);color:var(--ink);font-weight:800}
+#manual button:hover:not(:disabled){background:rgba(255,255,255,.18)}
+#banner{min-height:0;text-align:center;font-weight:800;color:#3ad07a}
+#banner:not(:empty){padding:8px 14px;border:2px dashed #3ad07a;border-radius:12px;background:rgba(58,208,122,.1)}
+
+aside{display:flex;flex-direction:column;gap:14px}
+aside h3{margin:0 0 10px;font-size:15px;letter-spacing:.08em;text-transform:uppercase;color:var(--gold2)}
+.rules{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+.rules li{display:flex;gap:10px;align-items:flex-start;padding:7px 8px;border-radius:10px;transition:background .3s}
+.rules li.hit{background:rgba(244,195,74,.22);outline:1px solid var(--gold)}
+.rules .n{flex:none;width:26px;height:26px;border-radius:7px;background:var(--red);display:grid;place-items:center;font-weight:800}
+.rules .t{font-weight:800;font-size:14px}
+.rules .d{font-size:12.5px;color:var(--muted);line-height:1.35}
+.house{font-size:13px;color:var(--muted);line-height:1.45;margin:0;padding-left:18px}
+.house b{color:var(--ink)}
+#log{list-style:none;margin:0;padding:0;max-height:240px;overflow:auto;font-size:13px;display:flex;flex-direction:column;gap:4px}
+#log li{padding:5px 8px;border-radius:8px;background:rgba(0,0,0,.2)}
+#log li:first-child{background:rgba(244,195,74,.15)}
+
+/* modal */
+.overlay{position:fixed;inset:0;background:rgba(3,15,10,.72);display:grid;place-items:center;z-index:50;padding:16px}
+.overlay[hidden]{display:none}
+.modal{background:var(--card);color:var(--cardInk);border-radius:22px;max-width:460px;width:100%;padding:24px;text-align:center;box-shadow:0 20px 60px rgba(0,0,0,.6);border:4px solid var(--red);position:relative;max-height:90vh;overflow:auto;animation:pop .3s}
+@keyframes pop{from{transform:scale(.85);opacity:0}}
+.modal h2{font-family:"Mountains of Christmas",cursive;font-size:32px;margin:0 0 8px;color:var(--red)}
+.modal p{margin:6px 0 14px;line-height:1.45}
+.modal input[type=text],.modal select{background:#fff;color:var(--cardInk);border:2px solid #d9c7a8;width:100%;margin-bottom:12px}
+.modal .acts{display:flex;gap:10px;justify-content:center;flex-wrap:wrap;margin-top:6px}
+.modal .btn{color:var(--cardInk);border-color:#d9c7a8;background:#f3e7d3}
+.modal .btn-red,.modal .btn-gold{border-color:transparent}
+.modal .btn-red{color:#fff;background:linear-gradient(#e8394d,#b00d27)}
+.modal .btn-gold{color:#3b2600;background:linear-gradient(#ffe08a,#e0a92a)}
+.big{font-size:54px;line-height:1;margin-bottom:6px}
+.results{list-style:none;padding:0;margin:10px 0 16px;text-align:left}
+.results li{display:flex;justify-content:space-between;gap:10px;padding:8px 10px;border-bottom:1px dashed #e0cfb2}
+.results li b{color:var(--red)}
+
+#toast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%) translateY(120px);background:#fffaf0;color:var(--cardInk);border-left:6px solid var(--red);padding:12px 18px;border-radius:12px;font-weight:700;box-shadow:0 10px 30px rgba(0,0,0,.4);z-index:60;transition:transform .35s;max-width:calc(100% - 32px)}
+#toast.show{transform:translateX(-50%) translateY(0)}
+footer{text-align:center;color:var(--muted);font-size:13px;margin-top:26px}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<canvas id="snow"></canvas>
+<div class="lights" id="lights"></div>
+<div class="wrap">
+  <header>
+    <h1>White Elephant <span>Dice</span> 🎄</h1>
+    <div class="hbtns">
+      <button class="btn" id="soundBtn" title="Toggle sound">🔊 Sound</button>
+      <button class="btn" id="undoBtn" title="Undo last roll" hidden>↩ Undo</button>
+      <button class="btn" id="newBtn" hidden>✨ New game</button>
+    </div>
+  </header>
+
+  <section id="setup" class="panel">
+    <h2>Gather 'round the tree!</h2>
+    <p>Put the wrapped gifts in the middle and sit in a circle. Enter names <b>in seating order going clockwise</b>. The first name rolls first (the youngest player!), and each person's <b>left</b> neighbour is the next name on the list.</p>
+    <div class="row">
+      <label for="count"><b>Players</b></label>
+      <select id="count"></select>
+      <button class="btn" id="shuffleBtn" type="button">🔀 Shuffle seats</button>
+    </div>
+    <div id="nameList"></div>
+    <div class="row">
+      <button class="btn btn-red" id="startBtn" type="button">🎁 Start the exchange</button>
+      <button class="btn btn-gold" id="resumeBtn" type="button" hidden>↻ Resume saved game</button>
+    </div>
+  </section>
+
+  <div id="statusbar" hidden>
+    <div id="turnText"></div>
+    <div id="timer"><span id="timerTxt">10:00</span><button id="pauseBtn">⏸</button></div>
+  </div>
+
+  <section id="game" hidden>
+    <div class="boardWrap">
+      <div id="banner"></div>
+      <div id="board">
+        <div id="table"></div>
+        <div id="center">
+          <div id="pileTxt"></div>
+          <div id="pile"></div>
+          <div class="die" id="die"></div>
+          <button class="btn btn-red" id="rollBtn">🎲 Roll!</button>
+        </div>
+      </div>
+      <div id="manual">Rolling a real die? Tap the result:</div>
+    </div>
+    <aside>
+      <div class="panel">
+        <h3>🎲 Roll Rules</h3>
+        <ul class="rules" id="rules"></ul>
+      </div>
+      <div class="panel">
+        <h3>❄ House Rules</h3>
+        <ul class="house">
+          <li><b>No double-holding:</b> steal while holding a gift and your old one goes to the person you stole from.</li>
+          <li><b>Empty-handed:</b> roll a 3, 4 or 5 with no gift? Unwrap one instead.</li>
+          <li><b>3-steal lock:</b> a gift stolen 3 times is frozen 🔒 and can't be stolen or swapped again.</li>
+          <li><b>To win:</b> once all gifts are open, a 10-minute timer starts. Keep playing — whatever you hold at the buzzer is yours!</li>
+        </ul>
+      </div>
+      <div class="panel">
+        <h3>📜 Sleigh Log</h3>
+        <ul id="log"></ul>
+      </div>
+    </aside>
+  </section>
+  <footer>Merry Christmas &amp; happy stealing! 🦌</footer>
+</div>
+
+<div class="overlay" id="overlay" hidden><div class="modal" id="modal"></div></div>
+<div id="toast"></div>
+
+<script>
+(() => {
+const $ = s => document.querySelector(s);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const RULES = [
+  ['Open a gift', 'Unwrap a new gift from the pile. Pile empty? Swap gifts with anyone.'],
+  ['Steal any opened gift', 'Take an opened gift from any player. Nothing open yet? Unwrap one instead.'],
+  ['Swap LEFT', 'Trade gifts with the player on your left.'],
+  ['Swap RIGHT', 'Trade gifts with the player on your right.'],
+  ['Everyone passes LEFT', 'Every gift moves one seat to the left at the same time.'],
+  ['Wild: open OR steal', 'Your choice — unwrap a new gift or steal an opened one.'],
+];
+const WRAPS = ['#c8102e','#1f7a4d','#2b6cb0','#b7791f','#805ad5','#d53f8c','#2c7a7b','#e8394d','#38a169','#3182ce','#dd6b20','#9f7aea'];
+const TIMER_MS = 10 * 60 * 1000;
+const KEY = 'white-elephant-dice-v1';
+
+let S = null, hist = [], rolling = false, modalKey = '';
+let soundOn = true;
+
+/* ---------- storage ---------- */
+const store = {
+  get(k){ try { return localStorage.getItem(k); } catch(e){ return null; } },
+  set(k,v){ try { localStorage.setItem(k,v); } catch(e){} },
+  del(k){ try { localStorage.removeItem(k); } catch(e){} },
+};
+const save = () => { if (S) store.set(KEY, JSON.stringify({S, hist: hist.slice(-30)})); };
+
+/* ---------- helpers ---------- */
+const n = () => S.players.length;
+const nm = p => S.players[p];
+const giftOf = p => S.gifts.findIndex(g => g.opened && g.holder === p);
+const frozen = gi => gi >= 0 && S.gifts[gi].steals >= 3;
+const pile = () => S.gifts.filter(g => !g.opened).length;
+const gname = gi => S.gifts[gi].label || `Gift #${gi+1}`;
+const left = p => (p + 1) % n();
+const right = p => (p - 1 + n()) % n();
+function log(msg){ S.log.unshift(msg); S.log = S.log.slice(0, 80); }
+function toast(msg){ const t = $('#toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove('show'), 3200); }
+function flash(...seats){ requestAnimationFrame(() => seats.forEach(p => { const el = document.querySelector(`.seat[data-p="${p}"]`); if (el){ el.classList.remove('flash'); void el.offsetWidth; el.classList.add('flash'); } })); }
+
+/* ---------- sound ---------- */
+let ac = null;
+function tone(f, dur, type='sine', vol=.15, delay=0){
+  if (!soundOn) return;
+  try {
+    ac = ac || new (window.AudioContext || window.webkitAudioContext)();
+    const t = ac.currentTime + delay, o = ac.createOscillator(), g = ac.createGain();
+    o.type = type; o.frequency.value = f;
+    g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(.001, t + dur);
+    o.connect(g).connect(ac.destination); o.start(t); o.stop(t + dur);
+  } catch(e){}
+}
+const sfx = {
+  dice(){ for (let i=0;i<7;i++) tone(300+Math.random()*500, .05, 'square', .05, i*.09); },
+  bells(){ [659,659,659,0,659,659,659,0,659,784,523,587,659].forEach((f,i)=> f && tone(f, .35, 'triangle', .12, i*.13)); },
+  ding(){ tone(1046,.4,'triangle',.12); tone(1568,.5,'sine',.06,.05); },
+  swoosh(){ for (let i=0;i<5;i++) tone(800-i*110,.08,'sawtooth',.03,i*.04); },
+  lock(){ tone(220,.15,'square',.08); tone(165,.25,'square',.08,.12); },
+  buzzer(){ tone(150,1.4,'sawtooth',.18); tone(152,1.4,'square',.08); },
+};
+
+/* ---------- setup screen ---------- */
+function buildSetup(){
+  const sel = $('#count');
+  for (let i=4;i<=12;i++) sel.add(new Option(`${i} players`, i, i===10, i===10));
+  sel.onchange = renderNames;
+  renderNames();
+  $('#shuffleBtn').onclick = () => {
+    const ins = [...document.querySelectorAll('#nameList input')], vals = ins.map(i => i.value);
+    for (let i = vals.length-1; i>0; i--){ const j = Math.floor(Math.random()*(i+1)); [vals[i],vals[j]] = [vals[j],vals[i]]; }
+    ins.forEach((inp,i) => inp.value = vals[i]);
+  };
+  $('#startBtn').onclick = () => {
+    const names = [...document.querySelectorAll('#nameList input')].map((i,k) => i.value.trim() || `Elf ${k+1}`);
+    startGame(names);
+  };
+  const saved = store.get(KEY);
+  if (saved){
+    try { const d = JSON.parse(saved); if (d.S && d.S.phase !== 'over'){ $('#resumeBtn').hidden = false;
+      $('#resumeBtn').onclick = () => { S = d.S; hist = d.hist || []; showGame(); }; } } catch(e){}
+  }
+}
+function renderNames(){
+  const c = +$('#count').value, box = $('#nameList');
+  const old = [...box.querySelectorAll('input')].map(i => i.value);
+  box.innerHTML = '';
+  for (let i=0;i<c;i++){
+    const l = document.createElement('label');
+    l.innerHTML = `<span>${i+1}</span><input type="text" maxlength="16" placeholder="${i===0?'Youngest player':'Player '+(i+1)}">`;
+    l.querySelector('input').value = old[i] || '';
+    box.appendChild(l);
+  }
+}
+function startGame(names){
+  S = { players: names, gifts: names.map((_,i) => ({label:'', opened:false, holder:-1, steals:0, wrap:WRAPS[i%WRAPS.length]})),
+        turn:0, phase:'play', timerEnd:0, remaining:TIMER_MS, paused:false, log:[], pending:null, lastRoll:0 };
+  hist = [];
+  log(`🎄 The exchange begins! ${names[0]} rolls first.`);
+  showGame();
+}
+function showGame(){
+  $('#setup').hidden = true; $('#game').hidden = false; $('#statusbar').hidden = false;
+  $('#undoBtn').hidden = false; $('#newBtn').hidden = false;
+  render();
+}
+
+/* ---------- rendering ---------- */
+const PIPS = {1:[4],2:[0,8],3:[0,4,8],4:[0,2,6,8],5:[0,2,4,6,8],6:[0,2,3,5,6,8]};
+function drawDie(v){ $('#die').innerHTML = [...Array(9)].map((_,i) => `<b class="${(PIPS[v]||[]).includes(i)?'on':''}"></b>`).join(''); }
+
+function render(){
+  if (!S) return;
+  const board = $('#board'), P = S.pending;
+  board.querySelectorAll('.seat').forEach(e => e.remove());
+  const count = n(), w = Math.min(22, 230/count);
+  const elig = P && P.type === 'pick' ? P.targets : [];
+  const active = S.phase !== 'over';
+  for (let p=0;p<count;p++){
+    const a = (90 + p*360/count) * Math.PI/180;
+    const gi = giftOf(p);
+    const el = document.createElement('div');
+    el.className = 'seat' + (p===S.turn && active ? ' cur' : '') + (frozen(gi) ? ' frozen' : '') + (elig.includes(p) ? ' elig' : '');
+    el.dataset.p = p;
+    el.style.left = (50 + 41*Math.cos(a)) + '%';
+    el.style.top = (50 + 41*Math.sin(a)) + '%';
+    el.style.width = w + '%';
+    let pips = '';
+    if (gi >= 0){ const s = S.gifts[gi].steals; pips = frozen(gi) ? '🔒 frozen' : (s ? '●'.repeat(s) + '○'.repeat(3-s) : ''); }
+    let tag = '';
+    if (active && count > 2){
+      if (p === left(S.turn)) tag = '<span class="tag l">LEFT</span>';
+      else if (p === right(S.turn)) tag = '<span class="tag r">RIGHT</span>';
+    }
+    el.innerHTML = `${tag}<div class="nm">${esc(nm(p))}</div>` +
+      (gi >= 0 ? `<div class="gift" data-g="${gi}" title="Tap to rename">${frozen(gi)?'🧊 ':'🎁 '}${esc(gname(gi))}</div>` : `<div class="gift none">empty-handed</div>`) +
+      `<div class="pips" title="Times stolen">${pips}</div>`;
+    el.onclick = ev => {
+      if (elig.includes(p)) return onPick(p);
+      const g = ev.target.closest('.gift[data-g]');
+      if (g && !S.pending){ const gi2 = +g.dataset.g; const v = prompt('What is this gift?', S.gifts[gi2].label); if (v !== null){ S.gifts[gi2].label = v.trim().slice(0,40); render(); } }
+    };
+    board.appendChild(el);
+  }
+  // pile
+  const unopened = S.gifts.filter(g => !g.opened);
+  $('#pile').innerHTML = unopened.map(g => `<span class="wrapped" style="background:${g.wrap}"></span>`).join('');
+  $('#pileTxt').textContent = unopened.length ? `${unopened.length} gift${unopened.length>1?'s':''} under the tree` : 'All gifts unwrapped!';
+  if (!rolling) drawDie(S.lastRoll || 6);
+  // controls
+  const canRoll = !P && !rolling && active;
+  $('#rollBtn').disabled = !canRoll;
+  document.querySelectorAll('#manual button').forEach(b => b.disabled = !canRoll);
+  $('#undoBtn').disabled = !hist.length || rolling;
+  // status
+  let t;
+  if (S.phase === 'over') t = '🔔 Time\'s up! Enjoy your gifts!';
+  else if (P && P.type === 'pick') t = `<b>${esc(nm(S.turn))}</b> rolled a ${S.lastRoll}`;
+  else t = `🎅 <b>${esc(nm(S.turn))}</b>'s turn — roll the die!`;
+  $('#turnText').innerHTML = t;
+  $('#banner').textContent = P && P.type === 'pick'
+    ? (P.mode === 'steal' ? `👉 ${nm(S.turn)}: tap a glowing player to steal their gift` : `👉 ${nm(S.turn)}: tap a glowing player to swap gifts with`)
+    : '';
+  // rules
+  $('#rules').innerHTML = RULES.map((r,i) => `<li class="${S.lastRoll===i+1?'hit':''}"><span class="n">${i+1}</span><div><div class="t">${r[0]}</div><div class="d">${r[1]}</div></div></li>`).join('');
+  $('#log').innerHTML = S.log.map(l => `<li>${esc(l)}</li>`).join('');
+  updateTimer();
+  syncModal();
+  save();
+}
+
+/* ---------- modals (driven by S.pending) ---------- */
+function syncModal(){
+  const P = S && S.pending;
+  const key = P && P.type !== 'pick' ? JSON.stringify(P) : '';
+  if (key === modalKey) return;
+  modalKey = key;
+  const ov = $('#overlay'), m = $('#modal');
+  if (!key){ ov.hidden = true; m.innerHTML = ''; return; }
+  ov.hidden = false;
+  if (P.type === 'label'){
+    m.innerHTML = `<div class="big">🎁</div><h2>${esc(nm(P.p))} unwrapped a gift!</h2><p>What's inside? (optional)</p>
+      <input type="text" id="lblIn" maxlength="40" placeholder="e.g. Fuzzy reindeer socks"><div class="acts"><button class="btn btn-red" id="lblOk">Ho ho ho! Done</button></div>`;
+    const done = () => {
+      S.gifts[P.gi].label = $('#lblIn').value.trim();
+      log(`🎁 ${nm(P.p)} unwrapped ${gname(P.gi)}.`);
+      if (P.old >= 0){ S.pending = {type:'giveaway', p:P.p, a:P.old, b:P.gi}; render(); }
+      else endTurn();
+    };
+    $('#lblOk').onclick = done;
+    $('#lblIn').onkeydown = e => { if (e.key === 'Enter') done(); };
+    setTimeout(() => $('#lblIn') && $('#lblIn').focus(), 50);
+  }
+  else if (P.type === 'giveaway'){
+    const empties = S.players.map((_,i)=>i).filter(i => giftOf(i) < 0);
+    m.innerHTML = `<div class="big">🤲</div><h2>Two gifts? No double-holding!</h2>
+      <p>${esc(nm(P.p))}, keep one and hand the other to an empty-handed player.</p>
+      <select id="gaTo">${empties.map(i => `<option value="${i}">Give to ${esc(nm(i))}</option>`).join('')}</select>
+      <div class="acts">
+        <button class="btn btn-gold" id="keepB">Keep ${esc(gname(P.b))}</button>
+        <button class="btn btn-red" id="keepA">Keep ${esc(gname(P.a))}${frozen(P.a)?' 🔒':''}</button>
+      </div>`;
+    const give = (keep, away) => {
+      const to = +$('#gaTo').value;
+      S.gifts[keep].holder = P.p; S.gifts[away].holder = to;
+      log(`🤲 ${nm(P.p)} kept ${gname(keep)} and gave ${gname(away)} to ${nm(to)}.`);
+      flash(P.p, to); endTurn();
+    };
+    // keepB = keep new gift -> give old away (not allowed if old is frozen)
+    if (frozen(P.a)) { $('#keepB').disabled = true; $('#keepB').title = 'Your frozen gift can\'t move — keep it'; }
+    $('#keepB').onclick = () => give(P.b, P.a);
+    $('#keepA').onclick = () => give(P.a, P.b);
+  }
+  else if (P.type === 'choice6'){
+    const canOpen = pile() > 0, canSteal = stealTargets(S.turn).length > 0;
+    m.innerHTML = `<div class="big">🌟</div><h2>Wild choice!</h2><p>${esc(nm(S.turn))}, do you want to unwrap a new gift or steal one?</p>
+      <div class="acts"><button class="btn btn-gold" id="c6o" ${canOpen?'':'disabled'}>🎁 Open from pile</button>
+      <button class="btn btn-red" id="c6s" ${canSteal?'':'disabled'}>🦹 Steal a gift</button></div>`;
+    $('#c6o').onclick = () => { S.pending = null; openFor(S.turn); };
+    $('#c6s').onclick = () => { S.pending = {type:'pick', mode:'steal', targets: stealTargets(S.turn)}; render(); };
+  }
+  else if (P.type === 'allOpen'){
+    m.innerHTML = `<div class="big">⏰</div><h2>Every gift is open!</h2><p>Now the real fun begins. Start the <b>10-minute timer</b> and keep rolling and stealing. Whatever you hold when the buzzer sounds is yours!</p>
+      <div class="acts"><button class="btn btn-red" id="goT">🔔 Start 10-minute timer</button></div>`;
+    $('#goT').onclick = () => { S.phase = 'timer'; S.timerEnd = Date.now() + TIMER_MS; S.paused = false; S.pending = null; log('⏰ All gifts open — 10-minute timer started!'); sfx.bells(); render(); };
+  }
+  else if (P.type === 'over'){
+    const rows = S.players.map((name,p) => { const gi = giftOf(p); return `<li><span>${esc(name)}</span><b>${gi>=0 ? esc(gname(gi)) : '—'}</b></li>`; }).join('');
+    m.innerHTML = `<div class="big">🎄🎁🎄</div><h2>Merry Christmas!</h2><p>The buzzer has sounded. Here's who takes home what:</p><ul class="results">${rows}</ul>
+      <div class="acts"><button class="btn" id="seeB">View board</button><button class="btn btn-red" id="againB">✨ Play again</button></div>`;
+    $('#seeB').onclick = () => { $('#overlay').hidden = true; };
+    $('#againB').onclick = newGame;
+  }
+}
+
+/* ---------- game actions ---------- */
+function stealTargets(p){
+  if (frozen(giftOf(p))) return [];
+  return S.players.map((_,i)=>i).filter(i => i !== p && giftOf(i) >= 0 && !frozen(giftOf(i)));
+}
+function openFor(p){
+  const choices = S.gifts.map((g,i)=>i).filter(i => !S.gifts[i].opened);
+  const gi = choices[Math.floor(Math.random()*choices.length)];
+  const old = giftOf(p);
+  S.gifts[gi].opened = true; S.gifts[gi].holder = p; // if already holding one, the give-away step resolves it
+  sfx.ding(); flash(p);
+  S.pending = {type:'label', p, gi, old};
+  render();
+}
+function endTurn(){
+  S.pending = null;
+  if (S.phase === 'over'){ S.pending = {type:'over'}; return render(); }
+  S.turn = (S.turn + 1) % n();
+  if (S.phase === 'play' && pile() === 0) S.pending = {type:'allOpen'};
+  render();
+}
+function noEffect(msg){ log(msg); toast(msg); endTurn(); }
+
+function resolve(v){
+  const p = S.turn, mine = giftOf(p);
+  S.lastRoll = v;
+  log(`🎲 ${nm(p)} rolled a ${v}.`);
+  const fallbackOpen = why => { log(`↪ ${why} — ${nm(p)} unwraps a gift instead.`); openFor(p); };
+  switch (v){
+    case 1:
+      if (pile() > 0) return openFor(p);
+      if (frozen(mine)) return noEffect(`🔒 ${nm(p)}'s gift is frozen — no swap.`);
+      { const t = stealTargets(p); if (!t.length) return noEffect(`❄ No one has a swappable gift — turn passes.`);
+        S.pending = {type:'pick', mode:'swap', targets:t}; return render(); }
+    case 2: {
+      if (frozen(mine)) return noEffect(`🔒 ${nm(p)}'s gift is frozen — they can't steal.`);
+      const t = stealTargets(p);
+      if (!t.length){ if (pile() > 0) return fallbackOpen('Nothing to steal'); return noEffect('❄ Nothing can be stolen — turn passes.'); }
+      S.pending = {type:'pick', mode:'steal', targets:t}; return render();
+    }
+    case 3: case 4: {
+      if (mine < 0) return fallbackOpen('Empty-handed');
+      const q = v === 3 ? left(p) : right(p), theirs = giftOf(q), dir = v === 3 ? 'left' : 'right';
+      if (frozen(mine) || frozen(theirs)) return noEffect(`🔒 A frozen gift blocks the swap between ${nm(p)} and ${nm(q)}.`);
+      S.gifts[mine].holder = q; if (theirs >= 0) S.gifts[theirs].holder = p;
+      log(`🔄 ${nm(p)} swapped with ${nm(q)} (${dir}).`); sfx.swoosh(); flash(p,q);
+      return endTurn();
+    }
+    case 5: {
+      if (mine < 0) return fallbackOpen('Empty-handed');
+      const seats = S.players.map((_,i)=>i).filter(i => !frozen(giftOf(i)));
+      const contents = seats.map(giftOf);
+      contents.forEach((gi,i) => { if (gi >= 0) S.gifts[gi].holder = seats[(i+1) % seats.length]; });
+      log(`⬅ Everyone passed their gift to the left!` + (seats.length < n() ? ' (Frozen gifts stayed put.)' : ''));
+      sfx.swoosh(); flash(...seats);
+      return endTurn();
+    }
+    case 6:
+      if (pile() === 0 && !stealTargets(p).length) return noEffect('❄ Nothing to open or steal — turn passes.');
+      S.pending = {type:'choice6'}; return render();
+  }
+}
+function onPick(q){
+  const P = S.pending, p = S.turn, mine = giftOf(p), theirs = giftOf(q);
+  if (P.mode === 'steal'){
+    S.gifts[theirs].holder = p; S.gifts[theirs].steals++;
+    if (mine >= 0) S.gifts[mine].holder = q;
+    log(`🦹 ${nm(p)} stole ${gname(theirs)} from ${nm(q)}!` + (mine >= 0 ? ` ${nm(q)} gets ${gname(mine)}.` : ''));
+    if (frozen(theirs)){ log(`🔒 ${gname(theirs)} has been stolen 3 times — it's frozen with ${nm(p)}!`); toast(`🔒 ${gname(theirs)} is now frozen!`); sfx.lock(); }
+    else sfx.swoosh();
+  } else {
+    S.gifts[mine].holder = q; S.gifts[theirs].holder = p;
+    log(`🔄 ${nm(p)} swapped gifts with ${nm(q)}.`); sfx.swoosh();
+  }
+  flash(p,q); endTurn();
+}
+
+function doRoll(forced){
+  if (!S || S.pending || rolling || S.phase === 'over') return;
+  hist.push(JSON.stringify(S)); hist = hist.slice(-30);
+  if (forced){ drawDie(forced); return resolve(forced); }
+  rolling = true; render(); sfx.dice();
+  const die = $('#die'), v = 1 + Math.floor(Math.random()*6);
+  die.classList.remove('rolling'); void die.offsetWidth; die.classList.add('rolling');
+  const iv = setInterval(() => drawDie(1 + Math.floor(Math.random()*6)), 70);
+  setTimeout(() => { clearInterval(iv); drawDie(v); rolling = false; resolve(v); }, 800);
+}
+function undo(){
+  if (!hist.length || rolling) return;
+  const cur = S, prev = JSON.parse(hist.pop());
+  if (cur.phase === 'timer' && prev.phase === 'timer'){ prev.timerEnd = cur.timerEnd; prev.remaining = cur.remaining; prev.paused = cur.paused; }
+  S = prev; modalKey = '__'; log('↩ Last roll undone.'); render();
+}
+function newGame(){
+  if (S && S.phase !== 'over' && !confirm('Start a new game? The current game will be lost.')) return;
+  store.del(KEY); S = null; hist = []; modalKey = '';
+  $('#overlay').hidden = true; $('#game').hidden = true; $('#statusbar').hidden = true;
+  $('#undoBtn').hidden = true; $('#newBtn').hidden = true; $('#setup').hidden = false; $('#resumeBtn').hidden = true;
+}
+
+/* ---------- timer ---------- */
+function remaining(){ return S.paused ? S.remaining : Math.max(0, S.timerEnd - Date.now()); }
+function updateTimer(){
+  const el = $('#timer');
+  if (!S || (S.phase !== 'timer' && S.phase !== 'over')){ el.classList.remove('show'); return; }
+  el.classList.add('show');
+  const r = S.phase === 'over' ? 0 : remaining(), s = Math.ceil(r/1000);
+  $('#timerTxt').textContent = `⏰ ${Math.floor(s/60)}:${String(s%60).padStart(2,'0')}`;
+  el.classList.toggle('low', S.phase === 'timer' && s <= 60 && !S.paused);
+  $('#pauseBtn').textContent = S.paused ? '▶' : '⏸';
+  $('#pauseBtn').hidden = S.phase === 'over';
+}
+setInterval(() => {
+  if (!S || S.phase !== 'timer') return;
+  if (!S.paused && remaining() <= 0 && !rolling){
+    S.phase = 'over';
+    // resolve any half-finished turn so the board is final
+    if (S.pending && S.pending.type === 'pick') S.pending = null;
+    if (!S.pending || S.pending.type !== 'giveaway') S.pending = {type:'over'};
+    log('🔔 BZZZT! Time\'s up!'); sfx.buzzer(); render(); return;
+  }
+  updateTimer();
+}, 250);
+$('#pauseBtn').onclick = () => {
+  if (S.paused){ S.timerEnd = Date.now() + S.remaining; S.paused = false; }
+  else { S.remaining = remaining(); S.paused = true; }
+  render();
+};
+
+/* ---------- wiring ---------- */
+$('#rollBtn').onclick = () => doRoll();
+for (let i=1;i<=6;i++){ const b = document.createElement('button'); b.textContent = i; b.onclick = () => doRoll(i); $('#manual').appendChild(b); }
+$('#undoBtn').onclick = undo;
+$('#newBtn').onclick = newGame;
+$('#soundBtn').onclick = () => { soundOn = !soundOn; $('#soundBtn').textContent = soundOn ? '🔊 Sound' : '🔇 Muted'; };
+document.addEventListener('keydown', e => { if (e.code === 'Space' && !$('#game').hidden && e.target.tagName !== 'INPUT' && e.target.tagName !== 'BUTTON'){ e.preventDefault(); doRoll(); } });
+$('#lights').innerHTML = '<i></i>'.repeat(40);
+buildSetup();
+
+/* ---------- snow ---------- */
+const cv = $('#snow'), cx = cv.getContext('2d');
+let flakes = [];
+function size(){ cv.width = innerWidth; cv.height = innerHeight; flakes = [...Array(Math.round(innerWidth/14))].map(() => ({x:Math.random()*cv.width, y:Math.random()*cv.height, r:1+Math.random()*3, s:.3+Math.random()*1, d:Math.random()*Math.PI*2})); }
+size(); addEventListener('resize', size);
+if (!matchMedia('(prefers-reduced-motion: reduce)').matches){
+  (function tick(){
+    cx.clearRect(0,0,cv.width,cv.height); cx.fillStyle = 'rgba(255,255,255,.8)';
+    for (const f of flakes){ f.y += f.s; f.d += .01; f.x += Math.sin(f.d)*.4; if (f.y > cv.height){ f.y = -5; f.x = Math.random()*cv.width; } cx.beginPath(); cx.arc(f.x,f.y,f.r,0,7); cx.fill(); }
+    requestAnimationFrame(tick);
+  })();
+}
+})();
+</script>
+</body>
+</html>
