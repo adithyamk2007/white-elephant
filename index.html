@@ -422,33 +422,60 @@ $('#voiceBtn').onclick = () => { setNarr(!narrOn); if (narrOn) narrate(['Narrato
 if (synth){ synth.onvoiceschanged = buildVoiceSel; }
 buildVoiceSel(); setNarr(narrOn);
 // Recorded Santa clips: voice/lines.json lists every sentence; clips exist once make-santa-voice.ps1 has run.
-// Find the pauses in santa.mp3 and cut it into exactly one segment per line (in lines.json order).
-function cutAtPauses(buf, count){
-  const ch = buf.numberOfChannels, sr = buf.sampleRate, win = Math.round(sr * 0.02), frames = Math.floor(buf.length / win);
-  const data = [...Array(ch)].map((_, c) => buf.getChannelData(c)), rms = new Float32Array(frames);
-  let peak = 0;
-  for (let f = 0; f < frames; f++){
-    let sum = 0;
-    for (let c = 0; c < ch; c++) for (let i = f*win, e = i + win; i < e; i++) sum += data[c][i] * data[c][i];
-    rms[f] = Math.sqrt(sum / (win * ch)); if (rms[f] > peak) peak = rms[f];
+// Cut santa.mp3 into one segment per line (in lines.json order). The voice sometimes pauses mid-line or
+// fills a break with breath, so cuts are chosen to fit how long each line should take to say, not just by gap size.
+function cutAtPauses(buf, lines){
+  const count = lines.length, ch = buf.numberOfChannels, sr = buf.sampleRate, win = Math.round(sr * 0.02), frames = Math.floor(buf.length / win);
+  const data = [...Array(ch)].map((_, c) => buf.getChannelData(c)), rms = new Float32Array(frames), sm = new Float32Array(frames);
+  for (let f = 0; f < frames; f++){ let s = 0; for (let c = 0; c < ch; c++) for (let i = f*win, e = i + win; i < e; i++) s += data[c][i]*data[c][i]; rms[f] = Math.sqrt(s / (win*ch)); }
+  for (let f = 0; f < frames; f++){ let s = 0, k = 0; for (let j = Math.max(0, f-2); j <= Math.min(frames-1, f+2); j++){ s += rms[j]; k++; } sm[f] = s / k; }
+  const speech = [...sm].sort((x, y) => x - y)[Math.floor(frames * 0.9)];
+  const t = f => f * win / sr;
+  const quietRuns = (rel, from, to, min) => {          // silent stretches (by frame) quieter than rel x speech level
+    const thr = speech * rel, out = [];
+    for (let f = from; f <= to; f++){ if (sm[f] > thr) continue; let g = f; while (g <= to && sm[g] <= thr) g++; if (t(g) - t(f) >= min) out.push([f, g]); f = g; }
+    return out;
+  };
+  const thr = speech * 0.18; let first = 0, last = frames - 1;
+  while (first < frames && sm[first] <= thr) first++;
+  while (last > 0 && sm[last] <= thr) last--;
+  const gaps = quietRuns(0.18, first, last, 0.25).map(([f, g]) => [t(f), t(g)]);
+  const T0 = t(first), T1 = t(last + 1), m = gaps.length, K = count - 1;
+  if (m < K) return null;
+  const chars = lines.map(l => l.replace(/[^a-z0-9]/gi, '').length), totC = chars.reduce((x, y) => x + y, 0);
+  let rate = totC / Math.max(1, (T1 - T0) - K * 1.8), segs = null, cutLen = [];
+  for (let it = 0; it < 3; it++){
+    const exp = i => 0.35 + chars[i] / rate;
+    const sc = (i, a, b) => { const x = Math.log(Math.max(.05, b - a) / exp(i)); return x * x; };
+    const gb = g => 0.6 * Math.min(gaps[g][1] - gaps[g][0], 3);
+    const INF = 1e18, D = [...Array(K+1)].map(() => new Float64Array(m).fill(INF)), P = [...Array(K+1)].map(() => new Int32Array(m).fill(-1));
+    for (let g = 0; g < m; g++) D[1][g] = sc(0, T0, gaps[g][0]) - gb(g);
+    for (let k = 2; k <= K; k++) for (let g = k-1; g < m; g++){
+      let bv = INF, bp = -1;
+      for (let h = k-2; h < g; h++){ if (D[k-1][h] >= INF) continue; const v = D[k-1][h] + sc(k-1, gaps[h][1], gaps[g][0]); if (v < bv){ bv = v; bp = h; } }
+      D[k][g] = bv - gb(g); P[k][g] = bp;
+    }
+    let bv = INF, bg = -1;
+    for (let g = K-1; g < m; g++){ const v = D[K][g] + sc(K, gaps[g][1], T1); if (v < bv){ bv = v; bg = g; } }
+    if (bg < 0) return null;
+    const cuts = []; for (let k = K, g = bg; k >= 1; k--){ cuts.unshift(g); g = P[k][g]; }
+    segs = []; let st = T0; cuts.forEach(g => { segs.push([st, gaps[g][0]]); st = gaps[g][1]; }); segs.push([st, T1]);
+    cutLen = cuts.map(g => gaps[g][1] - gaps[g][0]);
+    rate = totC / (segs.reduce((x, y) => x + y[1] - y[0], 0) - 0.35 * count);
   }
-  const thr = Math.max(0.004, peak * 0.04), loud = f => rms[f] > thr;
-  let first = 0, last = frames - 1;
-  while (first < frames && !loud(first)) first++;
-  while (last > 0 && !loud(last)) last--;
-  const gaps = [];                                   // silent runs between speech: [startFrame, endFrame)
-  for (let f = first; f <= last; f++){
-    if (loud(f)) continue;
-    let g = f; while (g <= last && !loud(g)) g++;
-    gaps.push([f, g]); f = g;
-  }
-  if (gaps.length < count - 1) return null;
-  const cuts = gaps.sort((x, y) => (y[1]-y[0]) - (x[1]-x[0])).slice(0, count - 1).sort((x, y) => x[0] - y[0]);
-  const t = f => f * win / sr, pad = 0.08, out = [];
-  let start = t(first);
-  cuts.forEach(([a, b]) => { out.push([Math.max(0, start - pad), t(a) + pad]); start = t(b); });
-  out.push([Math.max(0, start - pad), Math.min(buf.duration, t(last + 1) + pad)]);
-  return out;
+  // Where a break came out as breath instead of silence (a short cut), trim that breath off the clip edge.
+  const fr = x => Math.round(x * sr / win);
+  segs = segs.map(([a, b], i) => {
+    const fa = fr(a), fb = Math.min(frames - 1, fr(b)), len = fb - fa;
+    const trimStart = i > 0 && cutLen[i-1] < 0.8, trimEnd = i < K && cutLen[i] < 0.8;
+    if (trimStart || trimEnd) quietRuns(0.45, fa, fb, 0.9).forEach(([f, g]) => {
+      if (trimStart && f - fa < len * 0.35) a = Math.max(a, t(g) - 0.05);
+      else if (trimEnd && fb - g < len * 0.35) b = Math.min(b, t(f) + 0.05);
+    });
+    return [a, b];
+  });
+  const pad = 0.08;
+  return segs.map(([a, b]) => [Math.max(0, a - pad), Math.min(buf.duration, b + pad)]);
 }
 fetch('voice/lines.json').then(r => r.ok ? r.json() : null).then(j => {
   if (!j) return;
@@ -458,7 +485,7 @@ fetch('voice/lines.json').then(r => r.ok ? r.json() : null).then(j => {
     if (ab){
       vctx = new (window.AudioContext || window.webkitAudioContext)();
       return vctx.decodeAudioData(ab).then(buf => {
-        const cut = cutAtPauses(buf, lineIdx.size);
+        const cut = cutAtPauses(buf, [...lineIdx.keys()]);
         if (cut){ santaBuf = buf; segs = cut; santaOk = true; buildVoiceSel(); }
         else console.warn('santa.mp3: could not find a pause after every line');
       });
