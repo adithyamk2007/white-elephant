@@ -41,7 +41,9 @@ button:disabled{cursor:not-allowed;opacity:.45}
 header{display:flex;flex-wrap:wrap;align-items:center;gap:10px 16px;justify-content:space-between;padding:8px 0 14px}
 h1{font-family:"Mountains of Christmas",cursive;font-size:clamp(30px,6vw,50px);margin:0;line-height:1;color:var(--gold2);text-shadow:0 2px 0 #7a1020,0 0 18px rgba(244,195,74,.35)}
 h1 span{color:#fff}
-.hbtns{display:flex;gap:8px;flex-wrap:wrap}
+.hbtns{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+#voiceSel{max-width:190px;padding:7px 10px;font-size:13px}
+#voiceSel option{background:#0c3d24}
 .btn{background:rgba(255,255,255,.08);color:var(--ink);border:1px solid var(--line);border-radius:999px;padding:8px 14px;font-weight:700}
 .btn:hover:not(:disabled){background:rgba(255,255,255,.16)}
 .btn-red{background:linear-gradient(#e8394d,#b00d27);border-color:#ff8a98;color:#fff;box-shadow:0 4px 0 #6d0716}
@@ -188,6 +190,8 @@ footer{text-align:center;color:var(--muted);font-size:13px;margin-top:26px}
     <h1>White Elephant <span>Dice</span> 🎄</h1>
     <div class="hbtns">
       <button class="btn" id="soundBtn" title="Toggle sound">🔊 Sound</button>
+      <button class="btn" id="voiceBtn" title="Read the instructions out loud">🎙 Narrator: On</button>
+      <select id="voiceSel" title="Narrator voice" hidden></select>
       <button class="btn" id="undoBtn" title="Undo last roll" hidden>↩ Undo</button>
       <button class="btn" id="newBtn" hidden>✨ New game</button>
     </div>
@@ -314,6 +318,156 @@ const sfx = {
   buzzer(){ tone(150,1.4,'sawtooth',.18); tone(152,1.4,'square',.08); },
 };
 
+/* ---------- narrator (reads the on-screen instructions aloud) ---------- */
+const VKEY = 'white-elephant-narrator';
+const SANTA = '__santa';
+const synth = window.speechSynthesis;
+let narrOn = store.get(VKEY + '-on') !== '0', voice = null, voices = [];
+let clipMap = null, santaOk = false;             // sentence text -> recorded clip id (voice/<id>.mp3)
+let lineIdx = null, santaBuf = null, segs = null, vctx = null, curSrc = null; // one long santa.mp3 cut at its pauses
+let voicePick = store.get(VKEY + '-voice') || SANTA;
+const useSanta = () => santaOk && voicePick === SANTA;
+// Rank browser voices so the warmest, most natural-sounding deep narrator is the fallback.
+function voiceScore(v){
+  const n = v.name.toLowerCase(); let s = 0;
+  if (/natural|neural|online|premium|enhanced|wavenet|studio/.test(n)) s += 50;
+  if (/guy|christopher|eric|davis|roger|andrew|brian|steffan|tony|jason|ryan|thomas|daniel|arthur|oliver|aaron|evan|tom|reed|rocko|ralph|fred|google uk english male/.test(n)) s += 20;
+  if (/female|zira|aria|jenny|samantha|karen|moira|tessa|susan|hazel|libby|sonia|michelle|emma|ava|google us english$/.test(n)) s -= 10;
+  if (/en-us/i.test(v.lang)) s += 5;
+  if (/desktop|espeak|compact/.test(n)) s -= 15;
+  return s;
+}
+function buildVoiceSel(){
+  if (synth) voices = synth.getVoices().filter(v => /^en/i.test(v.lang)).sort((a,b) => voiceScore(b) - voiceScore(a));
+  voice = voices.find(v => v.name === voicePick) || voices[0] || null;
+  const sel = $('#voiceSel');
+  sel.innerHTML = (santaOk ? `<option value="${SANTA}">🎅 Mr. Claus</option>` : '') +
+    voices.map(v => `<option value="${esc(v.name)}">${esc(v.name.replace(/^(Microsoft|Google)\s+/,'').replace(/\s*\(.*?\)\s*/g,' ').replace(/\s+-\s+English.*$/,'').trim())}</option>`).join('');
+  sel.value = useSanta() ? SANTA : (voice ? voice.name : '');
+  sel.hidden = !narrOn || !sel.options.length;
+  $('#voiceBtn').hidden = !santaOk && !synth;
+}
+// Turn on-screen text into speakable sentences: drop emoji, soften ALL-CAPS, keep natural pauses.
+function speakable(t){
+  return t.replace(/[\p{Extended_Pictographic}\uFE0F\u200D]/gu, '')
+          .replace(/\b([A-Z]{2,})\b/g, w => w.toLowerCase())
+          .replace(/\s*:\s*/g, ', ').replace(/\s+/g, ' ').replace(/\s+([,.!?])/g, '$1').replace(/[,\s]+$/, '').trim();
+}
+function sentencesOf(parts){
+  const text = parts.map(speakable).filter(Boolean).map(p => /[.!?]$/.test(p) ? p : p + '.').join(' ');
+  return (text.match(/[^.!?]+[.!?]+/g) || (text ? [text] : [])).map(s => s.trim());
+}
+// One clip / utterance per sentence, played in order. A new narration cuts off the old one.
+const player = new Audio(); player.preload = 'auto';
+let queue = [], narrGen = 0;
+function stopSpeech(){
+  narrGen++; queue = [];
+  player.onended = player.onerror = null; player.pause();
+  if (curSrc){ curSrc.onended = null; try { curSrc.stop(); } catch(e){} curSrc = null; }
+  if (synth) synth.cancel();
+}
+function sayTTS(s, done){
+  if (!synth) return done();
+  const u = new SpeechSynthesisUtterance(s);
+  if (voice){ u.voice = voice; u.lang = voice.lang; }
+  const neural = voice && /natural|neural|online|premium|enhanced|wavenet|studio/i.test(voice.name);
+  u.rate = neural ? 0.9 : 0.86; u.pitch = neural ? 0.85 : 0.75;
+  u.onend = u.onerror = done;
+  synth.speak(u);
+}
+function playNext(gen){
+  if (gen !== narrGen || !queue.length) return;
+  const s = queue.shift(), next = () => { if (gen === narrGen) setTimeout(() => playNext(gen), 120); };
+  if (useSanta() && segs && lineIdx.has(s)){
+    const [a, b] = segs[lineIdx.get(s)];
+    vctx.resume();
+    const src = vctx.createBufferSource(); src.buffer = santaBuf; src.connect(vctx.destination);
+    src.onended = () => { curSrc = null; next(); }; src.start(0, a, b - a); curSrc = src;
+    return;
+  }
+  const id = useSanta() && !segs && clipMap && clipMap.get(s);
+  if (!id) return sayTTS(s, next);
+  let failed = false;   // play() rejection and the error event can both fire; fall back only once
+  const fallback = () => { if (failed || gen !== narrGen) return; failed = true; sayTTS(s, next); };
+  player.onended = next; player.onerror = fallback;
+  player.src = `voice/${id}.mp3`;
+  player.play().catch(fallback);
+}
+function narrate(parts){
+  if (!narrOn) return;
+  stopSpeech();
+  queue = sentencesOf(parts);
+  playNext(narrGen);
+}
+function narrateModal(){
+  const parts = [];
+  $('#modal').querySelectorAll('.rollTag, h2, p').forEach(el => {
+    if (el.tagName === 'P' && (el.querySelector('small') || /What's inside/.test(el.textContent))) return;
+    parts.push(el.dataset.say != null ? el.dataset.say : el.textContent);
+  });
+  narrate(parts);
+}
+function setNarr(on){
+  narrOn = on; store.set(VKEY + '-on', on ? '1' : '0');
+  $('#voiceBtn').textContent = on ? '🎙 Narrator: On' : '🎙 Narrator: Off';
+  $('#voiceSel').hidden = !on || !$('#voiceSel').options.length;
+  if (!on) stopSpeech();
+}
+$('#voiceSel').onchange = e => {
+  voicePick = e.target.value; store.set(VKEY + '-voice', voicePick);
+  voice = voices.find(v => v.name === voicePick) || voice;
+  narrate(['Ho ho ho. This is how I will read the instructions this Christmas.']);
+};
+$('#voiceBtn').onclick = () => { setNarr(!narrOn); if (narrOn) narrate(['Narrator on. I will read each instruction aloud.']); };
+if (synth){ synth.onvoiceschanged = buildVoiceSel; }
+buildVoiceSel(); setNarr(narrOn);
+// Recorded Santa clips: voice/lines.json lists every sentence; clips exist once make-santa-voice.ps1 has run.
+// Find the pauses in santa.mp3 and cut it into exactly one segment per line (in lines.json order).
+function cutAtPauses(buf, count){
+  const ch = buf.numberOfChannels, sr = buf.sampleRate, win = Math.round(sr * 0.02), frames = Math.floor(buf.length / win);
+  const data = [...Array(ch)].map((_, c) => buf.getChannelData(c)), rms = new Float32Array(frames);
+  let peak = 0;
+  for (let f = 0; f < frames; f++){
+    let sum = 0;
+    for (let c = 0; c < ch; c++) for (let i = f*win, e = i + win; i < e; i++) sum += data[c][i] * data[c][i];
+    rms[f] = Math.sqrt(sum / (win * ch)); if (rms[f] > peak) peak = rms[f];
+  }
+  const thr = Math.max(0.004, peak * 0.04), loud = f => rms[f] > thr;
+  let first = 0, last = frames - 1;
+  while (first < frames && !loud(first)) first++;
+  while (last > 0 && !loud(last)) last--;
+  const gaps = [];                                   // silent runs between speech: [startFrame, endFrame)
+  for (let f = first; f <= last; f++){
+    if (loud(f)) continue;
+    let g = f; while (g <= last && !loud(g)) g++;
+    gaps.push([f, g]); f = g;
+  }
+  if (gaps.length < count - 1) return null;
+  const cuts = gaps.sort((x, y) => (y[1]-y[0]) - (x[1]-x[0])).slice(0, count - 1).sort((x, y) => x[0] - y[0]);
+  const t = f => f * win / sr, pad = 0.08, out = [];
+  let start = t(first);
+  cuts.forEach(([a, b]) => { out.push([Math.max(0, start - pad), t(a) + pad]); start = t(b); });
+  out.push([Math.max(0, start - pad), Math.min(buf.duration, t(last + 1) + pad)]);
+  return out;
+}
+fetch('voice/lines.json').then(r => r.ok ? r.json() : null).then(j => {
+  if (!j) return;
+  clipMap = new Map(Object.entries(j).map(([id, t]) => [t, id]));
+  lineIdx = new Map(Object.values(j).map((t, i) => [t, i]));
+  return fetch('voice/santa.mp3').then(r => r.ok ? r.arrayBuffer() : null).then(ab => {
+    if (ab){
+      vctx = new (window.AudioContext || window.webkitAudioContext)();
+      return vctx.decodeAudioData(ab).then(buf => {
+        const cut = cutAtPauses(buf, lineIdx.size);
+        if (cut){ santaBuf = buf; segs = cut; santaOk = true; buildVoiceSel(); }
+        else console.warn('santa.mp3: could not find a pause after every line');
+      });
+    }
+    // No single file: look for one mp3 per line instead (made by make-santa-voice.ps1 on a paid plan).
+    return fetch(`voice/${Object.keys(j)[0]}.mp3`, {method:'HEAD'}).then(r => { santaOk = r.ok; buildVoiceSel(); });
+  });
+}).catch(e => console.warn('Santa voice unavailable:', e));
+
 /* ---------- setup screen ---------- */
 function buildSetup(){
   const sel = $('#count');
@@ -417,6 +571,9 @@ function render(){
         ? `<span class="rollTag">🎲 Rolled a ${S.lastRoll}</span> <b>Steal an unlocked gift.</b> Tap the glowing player you want to steal from. If you're holding a gift, it goes to them.`
         : `<span class="rollTag">🎲 Rolled a ${S.lastRoll}</span> <b>The pile is empty, so swap with anyone.</b> Tap the glowing player you want to trade gifts with.`)
     : '';
+  const bannerTxt = $('#banner').textContent;
+  if (bannerTxt && bannerTxt !== render.lastBanner) narrate([bannerTxt.replace(/^\s*\S*\s*Rolled a (\d)/, 'You rolled a $1.')]);
+  render.lastBanner = bannerTxt;
   // rules
   $('#rules').innerHTML = RULES.map((r,i) => `<li class="${S.lastRoll===i+1?'hit':''}"><span class="n">${i+1}</span><div><div class="t">${r[0]}</div><div class="d">${r[1]}</div></div></li>`).join('');
   $('#log').innerHTML = S.log.map(l => `<li>${esc(l)}</li>`).join('');
@@ -432,7 +589,8 @@ function syncModal(){
   if (key === modalKey) return;
   modalKey = key;
   const ov = $('#overlay'), m = $('#modal');
-  if (!key){ ov.hidden = true; m.innerHTML = ''; return; }
+  if (!key){ ov.hidden = true; m.innerHTML = ''; if (!(P && P.type === 'pick')) stopSpeech(); return; }
+  setTimeout(narrateModal, 0);
   ov.hidden = false;
   const tag = `<div class="rollTag">🎲 You rolled a ${S.lastRoll}</div>`;
   if (P.type === 'label'){
@@ -473,7 +631,7 @@ function syncModal(){
   else if (P.type === 'choice6'){
     const canOpen = pile() > 0, canSteal = stealTargets(S.turn).length > 0, mine = giftOf(S.turn), locked = frozen(mine);
     m.innerHTML = `${tag}<div class="big">🌟</div><h2>Wild choice: open OR steal</h2><p>Unwrap a new gift from the pile, or steal an unlocked gift from anyone. Your call!</p>
-      ${locked ? `<p>You're holding a locked gift 🔒 <b>${esc(gname(mine))}</b>. Stealing means giving it up to the person you steal from.</p>` : ''}
+      ${locked ? `<p data-say="You're holding a locked gift. Stealing means giving it up to the person you steal from.">You're holding a locked gift 🔒 <b>${esc(gname(mine))}</b>. Stealing means giving it up to the person you steal from.</p>` : ''}
       <div class="acts"><button class="btn btn-gold" id="c6o" ${canOpen?'':'disabled'}>🎁 Open from pile</button>
       <button class="btn btn-red" id="c6s" ${canSteal?'':'disabled'}>🦹 ${locked ? 'Give up 🔒 &amp; steal' : 'Steal a gift'}</button></div>`;
     $('#c6o').onclick = () => { S.pending = null; openFor(S.turn); };
@@ -482,7 +640,7 @@ function syncModal(){
   else if (P.type === 'lockedChoice'){
     const mine = giftOf(S.turn);
     m.innerHTML = `${tag}<div class="big">🔒</div><h2>Keep it or steal?</h2>
-      <p>This roll is a steal, but you're holding a locked gift: <b>${esc(gname(mine))}</b>.</p>
+      <p data-say="This roll is a steal, but you're holding a locked gift.">This roll is a steal, but you're holding a locked gift: <b>${esc(gname(mine))}</b>.</p>
       <p>Keep it and pass the die, or give it up to the person you steal from?</p>
       <div class="acts"><button class="btn btn-gold" id="lkKeep">🔒 Keep it &amp; pass the die</button>
       <button class="btn btn-red" id="lkSteal">🦹 Give it up &amp; steal</button></div>`;
